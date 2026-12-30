@@ -47,6 +47,31 @@ func Run(ctx context.Context, t protocol.Task) (string, error) {
 		return "", fmt.Errorf("invalid node name")
 	}
 	switch t.Kind {
+	case "issue-join":
+		b, err := exec.CommandContext(ctx, "kubeadm", "token", "create", "--ttl", "30m").Output()
+		if err != nil {
+			return "", fmt.Errorf("create join token: %w", err)
+		}
+		token := strings.TrimSpace(string(b))
+		if !regexp.MustCompile(`^[a-z0-9]{6}\.[a-z0-9]{16}$`).MatchString(token) {
+			return "", fmt.Errorf("invalid generated token")
+		}
+		return token, nil
+	case "drain-node", "delete-node":
+		if !regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`).MatchString(t.Profile) {
+			return "", fmt.Errorf("invalid target node")
+		}
+		args := []string{"--kubeconfig", "/etc/kubernetes/admin.conf"}
+		if t.Kind == "drain-node" {
+			args = append(args, "drain", t.Profile, "--ignore-daemonsets", "--delete-emptydir-data", "--timeout=10m")
+		} else {
+			args = append(args, "delete", "node", t.Profile, "--ignore-not-found=true")
+		}
+		_, err := command(ctx, "kubectl", args...)
+		return "", err
+	case "remove-worker":
+		_, err := UninstallReset(ctx, t)
+		return "", err
 	case "check":
 		for _, bin := range []string{"kubeadm", "kubelet", "kubectl", "containerd"} {
 			if _, err := exec.LookPath(bin); err != nil {

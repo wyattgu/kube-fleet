@@ -1,36 +1,24 @@
 # 架构
 
-Controller 管理节点注册、持久化任务和执行顺序。Agent 以 root 在本地执行类型化任务，通过 HTTPS/mTLS 出站连接 Controller。
+`kube-fleet` 提供 flight、generate、init、node 和 watch。Controller 持久化任务并签发节点证书。Agent 通过 HTTPS/mTLS 主动连接 Controller，在节点上以 root 执行类型化任务。
 
-## 目录职责
+## 目录
 
-```text
-cmd/
-  agent/        节点程序入口
-  controller/   控制器程序入口
-internal/
-  agent/        注册、HTTPS 传输、任务执行与结果重试
-  controller/   节点状态、任务调度、证书和管理接口
-  system/       Debian APT、containerd、Kubernetes 软件包安装
-  cluster/      kubeadm 初始化、加入、CNI 和集群验证
-  config/       YAML 读取和配置校验
-  protocol/     Controller 与 Agent 共享的数据结构
-  kubeconfig/   节点 kubeconfig 安装
-  progress/     执行进度日志
-```
+- `cmd/kube-fleet` 为统一入口。独立的 `cmd/controller` 和 `cmd/agent` 提供高级管理及已有部署的运维入口。
+- `internal/fleet` 负责配置生成、环境检查、引导文件和服务安装。
+- `internal/controller` 负责节点、证书、任务和本地管理接口。
+- `internal/agent` 负责注册、任务执行和结果上报。
+- `internal/system` 负责 Debian 软件、运行时和系统还原。
+- `internal/cluster` 负责 kubeadm、CNI、节点验证和清理。
+- `internal/config`、`internal/protocol` 分别负责配置和通信数据结构。
+- `internal/kubeconfig`、`internal/progress` 负责配置安装和进度日志。
 
-依赖方向以职责为界。Controller 生成任务，Agent 执行任务。system 和 cluster 分别负责系统准备与集群操作。protocol 保存双方使用的数据结构，config 负责面向用户的配置。
+## 流程
 
-## 安装顺序
+generate 创建可编辑配置。init 根据最终拓扑生成 CA 和节点专属引导文件，启动 Controller 并提交任务。node 注册并运行 Agent。系统准备完成后，Controller 顺序下发 kubeadm、CNI 和验证任务。watch 显示任务和节点状态。
 
-1. controller init 加载 YAML 并启动服务。
-2. 节点使用一次性令牌注册 Agent。
-3. controller apply 提交配置。
-4. system 任务安装 APT 包、containerd 和 Kubernetes 软件包。
-5. 系统任务全部成功后，cluster 任务执行依赖检查、kubeadm init、CNI、join 和验证。
+## 网络与恢复
 
-重复提交相同配置不会重复执行。修改已应用配置暂不支持自动收敛。失败任务需要人工检查和恢复。状态文件及密钥存于受限目录。
+Controller 与 Agent 不依赖 SSH。Kubernetes API、etcd、kubelet 和 CNI 仍需节点间网络连通。生产环境需稳定的 API 入口。三成员 stacked etcd 至少需要两个健康成员维持多数派。
 
-## 网络
-
-控制器与 Agent 的连接不依赖 SSH。Kubernetes API、etcd、kubelet 和 CNI 仍需节点间网络连通。跨机房需评估延迟、MTU 和故障域。生产部署需提供稳定的 API 入口。
+备份 etcd、证书和 Controller 状态到独立存储。恢复前核对版本及成员列表，在隔离环境按 [etcd 恢复指南](https://etcd.io/docs/v3.6/op-guide/recovery/) 演练。

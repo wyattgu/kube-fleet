@@ -27,8 +27,18 @@ func Kubernetes(ctx context.Context, minor, version string) error {
 	if err := Apt(ctx, []string{"ca-certificates", "gpg"}); err != nil {
 		return err
 	}
+	_, statErr := os.Stat("/etc/apt/keyrings")
+	if statErr != nil && !os.IsNotExist(statErr) {
+		return statErr
+	}
 	if err := os.MkdirAll("/etc/apt/keyrings", 0755); err != nil {
 		return err
+	}
+	// A restrictive systemd umask must not prevent APT's sandbox from reading the keyring.
+	if os.IsNotExist(statErr) {
+		if err := os.Chmod("/etc/apt/keyrings", 0755); err != nil {
+			return err
+		}
 	}
 	client := http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Get("https://pkgs.k8s.io/core:/stable:/" + minor + "/deb/Release.key")

@@ -52,6 +52,8 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/artifact-info", "/rollout-agent", "/bootstrap-token", "/revoke-bootstrap", "/registrations", "/nodes", "/approve-node", "/remove-node", "/publish-agent", "/publish-fleet":
+		s.nodeAdmin(w, r)
 	case "/cancel-uninstall":
 		s.cancelUninstall(w, r)
 	case "/uninstall":

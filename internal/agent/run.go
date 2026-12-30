@@ -8,21 +8,24 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"kube-fleet/internal/cluster"
 	"kube-fleet/internal/progress"
 	"kube-fleet/internal/protocol"
 	"kube-fleet/internal/system"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
 type Result struct {
-	ID     string `json:"id"`
-	Output string `json:"output"`
-	Error  string `json:"error"`
+	Restart bool   `json:"restart,omitempty"`
+	ID      string `json:"id"`
+	Output  string `json:"output"`
+	Error   string `json:"error"`
 }
 
 func Run(ctx context.Context, dir, server string) error {
@@ -103,11 +106,21 @@ func Run(ctx context.Context, dir, server string) error {
 			if err = os.Remove(spool); err != nil {
 				return err
 			}
+			if res.Restart {
+				cmd := exec.CommandContext(ctx, "systemctl", "--no-block", "restart", "kube-fleet-agent")
+				if err = cmd.Run(); err != nil {
+					return fmt.Errorf("restart agent: %w", err)
+				}
+				return nil
+			}
 		} else if !os.IsNotExist(e) {
 			return e
 		}
 		var task *protocol.Task
 		if err = request(c, "GET", server+"/task", "", nil, &task); err != nil || task == nil {
+			if errors.Is(err, ErrRevoked) {
+				return nil
+			}
 			sleep(ctx)
 			continue
 		}
@@ -118,6 +131,8 @@ func Run(ctx context.Context, dir, server string) error {
 		}
 		if err != nil {
 			// Report the snapshot failure without running the requested operation.
+		} else if task.Kind == "agent-upgrade" {
+			err = upgrade(ctx, c, server, task.Profile, task.Digest)
 		} else if task.Kind == "uninstall-check" {
 			output, err = cluster.UninstallCheck(ctx, *task)
 		} else if task.Kind == "uninstall-reset" {
@@ -144,7 +159,7 @@ func Run(ctx context.Context, dir, server string) error {
 			output, err = cluster.Run(ctx, *task)
 		}
 		finish(err)
-		res := Result{ID: task.ID, Output: output}
+		res := Result{ID: task.ID, Output: output, Restart: task.Kind == "agent-upgrade" && err == nil}
 		if err != nil {
 			res.Error = err.Error()
 		}

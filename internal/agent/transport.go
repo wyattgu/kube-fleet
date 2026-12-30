@@ -47,6 +47,9 @@ func client(ca string, cert *tls.Certificate) (*http.Client, error) {
 	}
 	return &http.Client{Transport: &http.Transport{TLSClientConfig: cfg}, Timeout: 30 * time.Second}, nil
 }
+
+var ErrRevoked = fmt.Errorf("agent authorization revoked")
+
 func request(c *http.Client, method, url, token string, body any, out any) error {
 	var reader io.Reader
 	if body != nil {
@@ -69,6 +72,9 @@ func request(c *http.Client, method, url, token string, body any, out any) error
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return ErrRevoked
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}

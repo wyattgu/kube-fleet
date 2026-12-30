@@ -72,7 +72,13 @@ func (s *Server) queueUninstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cluster CA hash unavailable", 409)
 		return
 	}
-	order := RemovalOrder(req.Config.Nodes)
+	var active []protocol.Node
+	for _, n := range s.s.Nodes {
+		if !n.Removed {
+			active = append(active, n.Node)
+		}
+	}
+	order := RemovalOrder(active)
 	var next []Job
 	add := func(n protocol.Node, kind string) {
 		next = append(next, Job{Task: protocol.Task{ID: random(12), Kind: kind, Profile: req.Mode, Spec: s.s.Spec, Name: n.Name, IP: n.IP, CAHash: s.s.CAHash}, Status: "pending"})

@@ -1,0 +1,8 @@
+/kube-fleet
+/agent
+/controller
+/cmd/agent/agent
+/cmd/controller/controller
+/cmd/kube-fleet/kube-fleet
+/.idea/
+/.vscode/

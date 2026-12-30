@@ -9,15 +9,16 @@ import (
 )
 
 func (s *Server) Matches(spec protocol.Spec, nodes []protocol.Node) bool {
-	if !reflect.DeepEqual(s.s.Spec, spec) || len(s.s.Nodes) != len(nodes) {
+	if !reflect.DeepEqual(s.s.Spec, spec) {
 		return false
 	}
-	for i, n := range nodes {
-		if s.s.Nodes[i].Node != n {
-			return false
+	var initial []protocol.Node
+	for _, n := range s.s.Nodes {
+		if !n.Dynamic {
+			initial = append(initial, n.Node)
 		}
 	}
-	return true
+	return reflect.DeepEqual(initial, nodes)
 }
 
 // ExportEnrollmentFiles writes one-time credentials for distribution over a trusted channel.
@@ -35,4 +36,15 @@ func (s *Server) ExportEnrollmentFiles() error {
 		}
 	}
 	return nil
+}
+
+// EnrollmentTokens returns only unused preconfigured node credentials.
+func (s *Server) EnrollmentTokens() map[string]string {
+	out := map[string]string{}
+	for _, n := range s.s.Nodes {
+		if !n.Removed && n.Enrollment != "" {
+			out[n.Name] = n.Enrollment
+		}
+	}
+	return out
 }

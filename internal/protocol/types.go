@@ -13,6 +13,7 @@ type Spec struct {
 	ReplaceProxy bool   `json:"replaceProxy" yaml:"replaceProxy,omitempty"`
 }
 type Task struct {
+	Digest   string   `json:"digest,omitempty"`
 	Profile  string   `json:"profile,omitempty" yaml:"profile,omitempty"`
 	Packages []string `json:"packages,omitempty" yaml:"packages,omitempty"`
 	ID       string   `json:"id" yaml:"id,omitempty"`

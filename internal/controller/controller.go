@@ -27,6 +27,8 @@ import (
 type Node struct {
 	protocol.Node
 	Enrollment string `json:"enrollment"`
+	Dynamic    bool   `json:"dynamic,omitempty"`
+	Removed    bool   `json:"removed,omitempty"`
 }
 type Job struct {
 	Task   protocol.Task `json:"task"`
@@ -34,15 +36,17 @@ type Job struct {
 	Error  string        `json:"error,omitempty"`
 }
 type State struct {
-	ApplyHash      string        `json:"applyHash,omitempty"`
-	AutoStart      bool          `json:"autoStart,omitempty"`
-	UninstallJobs  []Job         `json:"uninstallJobs,omitempty"`
-	SystemJobs     []Job         `json:"systemJobs,omitempty"`
-	ClusterEnabled *bool         `json:"clusterEnabled,omitempty"`
-	Spec           protocol.Spec `json:"spec"`
-	Nodes          []Node        `json:"nodes"`
-	Jobs           []Job         `json:"jobs"`
-	CAHash         string        `json:"caHash"`
+	BootstrapTokens map[string]time.Time    `json:"bootstrapTokens,omitempty"`
+	Registrations   map[string]Registration `json:"registrations,omitempty"`
+	ApplyHash       string                  `json:"applyHash,omitempty"`
+	AutoStart       bool                    `json:"autoStart,omitempty"`
+	UninstallJobs   []Job                   `json:"uninstallJobs,omitempty"`
+	SystemJobs      []Job                   `json:"systemJobs,omitempty"`
+	ClusterEnabled  *bool                   `json:"clusterEnabled,omitempty"`
+	Spec            protocol.Spec           `json:"spec"`
+	Nodes           []Node                  `json:"nodes"`
+	Jobs            []Job                   `json:"jobs"`
+	CAHash          string                  `json:"caHash"`
 }
 
 func random(n int) string {
@@ -149,7 +153,7 @@ func Init(dir string, c config.File) error {
 	enabled := false
 	s := State{Spec: c.Cluster, ClusterEnabled: &enabled}
 	for _, n := range c.Nodes {
-		s.Nodes = append(s.Nodes, Node{n, random(32)})
+		s.Nodes = append(s.Nodes, Node{Node: n, Enrollment: random(32)})
 	}
 	add := func(n protocol.Node, kind string) {
 		s.Jobs = append(s.Jobs, Job{Task: protocol.Task{ID: random(12), Kind: kind, Spec: c.Cluster, Name: n.Name, IP: n.IP}, Status: "pending"})
@@ -251,6 +255,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method == "POST" && r.URL.Path == "/register" {
+		s.register(w, r)
+		return
+	}
+	if r.Method == "GET" && (r.URL.Path == "/bootstrap/agent" || r.URL.Path == "/bootstrap/fleet") {
+		s.serveArtifact(w, r)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == "/enroll" {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		idx := -1
@@ -303,12 +315,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := r.TLS.PeerCertificates[0].Subject.CommonName
 	found := false
 	for _, n := range s.s.Nodes {
-		if n.Name == name {
+		if n.Name == name && !n.Removed {
 			found = true
 		}
 	}
 	if !found {
 		http.Error(w, "unknown node", 403)
+		return
+	}
+	if r.Method == "GET" && r.URL.Path == "/artifact/agent" {
+		s.managedArtifact(w, r)
 		return
 	}
 	if r.Method == "POST" && r.URL.Path == "/renew" {
@@ -348,7 +364,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if len(s.s.UninstallJobs) > 0 {
 				break
 			}
-			if job.Status == "pending" || job.Status == "running" {
+			if job.Status != "succeeded" {
 				jobs = s.s.SystemJobs[i:]
 				break
 			}
@@ -373,7 +389,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				j.Task.Token = t.Token
 				j.Task.CertKey = t.CertKey
 			}
-			if t.Kind == "join" {
+			if t.Kind == "join" && t.Token == "" {
 				for _, prev := range s.s.Jobs {
 					if prev.Task.Kind == "init" {
 						t.Token = prev.Task.Token
@@ -425,6 +441,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						j.Status = "succeeded"
 						if j.Task.Kind == "init" {
 							s.s.CAHash = strings.TrimSpace(res.Output)
+						}
+						if err := s.completeNodeTask(j.Task, res.Output); err != nil {
+							j.Status = "failed"
+							j.Error = err.Error()
 						}
 					}
 					if s.s.AutoStart && s.s.ClusterEnabled != nil && !*s.s.ClusterEnabled {
