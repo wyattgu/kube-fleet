@@ -3,11 +3,14 @@ package system
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"syscall"
 )
 
 const snapshotPath = "/var/lib/kube-fleet/install-state.json"
@@ -294,6 +297,62 @@ func RootConfigExisted() bool {
 }
 
 // EnsureNoMounts prevents recursive removal through remaining host mounts.
+// CleanRuntimeContainers removes leftover container records in the k8s.io namespace
+// left by kubeadm reset on control-plane nodes, which otherwise blocks full restore.
+func CleanRuntimeContainers(ctx context.Context) error {
+	b, err := exec.CommandContext(ctx, "ctr", "-n", "k8s.io", "containers", "list", "-q").Output()
+	if err != nil {
+		return fmt.Errorf("list k8s.io containers: %w", err)
+	}
+	ids := strings.Fields(string(b))
+	if len(ids) == 0 {
+		return nil
+	}
+	tasks, _ := exec.CommandContext(ctx, "ctr", "-n", "k8s.io", "tasks", "list", "-q").Output()
+	if tids := strings.Fields(string(tasks)); len(tids) > 0 {
+		killArgs := append([]string{"-n", "k8s.io", "tasks", "kill"}, tids...)
+		_, _ = exec.CommandContext(ctx, "ctr", killArgs...).CombinedOutput()
+	}
+	rmArgs := append([]string{"-n", "k8s.io", "containers", "rm"}, ids...)
+	if out, err := exec.CommandContext(ctx, "ctr", rmArgs...).CombinedOutput(); err != nil {
+		return fmt.Errorf("remove k8s.io containers: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// UnmountPaths detaches mounts under managed paths (e.g. Calico's cgroup2 bind mount)
+// before those directories are removed.
+func UnmountPaths(paths []string) error {
+	b, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return err
+	}
+	decode := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+	var mounts []string
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			continue
+		}
+		mount := filepath.Clean(decode.Replace(fields[4]))
+		for _, p := range paths {
+			if mount == p || strings.HasPrefix(mount, p+"/") {
+				mounts = append(mounts, mount)
+				break
+			}
+		}
+	}
+	sort.Slice(mounts, func(i, j int) bool { return len(mounts[i]) > len(mounts[j]) })
+	for _, m := range mounts {
+		if err := syscall.Unmount(m, 0); err != nil && !errors.Is(err, syscall.EINVAL) {
+			if detached := exec.Command("umount", "-l", m).Run(); detached != nil {
+				return fmt.Errorf("unmount %s: %w", m, err)
+			}
+		}
+	}
+	return nil
+}
+
 func EnsureNoMounts(paths []string) error {
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {

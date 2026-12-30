@@ -119,7 +119,13 @@ func UninstallReset(ctx context.Context, t protocol.Task) (string, error) {
 	if _, err := command(ctx, "kubeadm", "reset", "--force", "--cri-socket", "unix:///run/containerd/containerd.sock"); err != nil {
 		return "", err
 	}
+	if err := system.CleanRuntimeContainers(ctx); err != nil {
+		return "", err
+	}
 	paths := []string{"/etc/kubernetes", "/var/lib/kubelet", "/var/lib/etcd", "/etc/cni/net.d", "/var/lib/cni", "/var/lib/calico", "/run/calico", "/run/flannel"}
+	if err := system.UnmountPaths(paths); err != nil {
+		return "", err
+	}
 	if err := system.EnsureNoMounts(paths); err != nil {
 		return "", err
 	}

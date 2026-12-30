@@ -38,9 +38,9 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 printf 'Authorization: Bearer %s\n' "$(cat "$D/bootstrap-token")" > "$TMP/header"
 curl --fail --silent --show-error --retry 3 --cacert "$D/ca.crt" --header @"$TMP/header" \
-  "$(cat "$D/server")/bootstrap/fleet?arch=$(cat "$D/arch")" -o "$TMP/kube-fleet"
-printf '%s  %s\n' "$(cat "$D/sha256")" "$TMP/kube-fleet" | sha256sum --check -
-install -m 0755 "$TMP/kube-fleet" /usr/local/bin/kube-fleet
+  "$(cat "$D/server")/bootstrap/fleet?arch=$(cat "$D/arch")" -o "$TMP/controller"
+printf '%s  %s\n' "$(cat "$D/sha256")" "$TMP/controller" | sha256sum --check -
+install -m 0755 "$TMP/controller" /usr/local/bin/controller
 rm -f "$D/bootstrap-token"
 systemctl daemon-reload
 systemctl enable --now --no-block kube-fleet-node.service
@@ -264,7 +264,7 @@ func Init(ctx context.Context) error {
 			}
 		}
 	}
-	fmt.Println("Run kube-fleet watch to observe progress.")
+	fmt.Println("Run controller watch to observe progress.")
 	return nil
 }
 

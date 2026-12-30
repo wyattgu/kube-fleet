@@ -15,7 +15,11 @@ import (
 	"kube-fleet/internal/config"
 )
 
-type Check struct{ Name, Status, Detail string }
+type Check struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+}
 
 func Flight(w io.Writer) error {
 	var checks []Check
@@ -81,7 +85,7 @@ func Flight(w io.Writer) error {
 		add("Local route", "FAIL", err.Error())
 	}
 	if _, err := os.Stat(ConfigPath); os.IsNotExist(err) {
-		add("Configuration", "INFO", "run kube-fleet generate")
+		add("Configuration", "INFO", "run controller generate")
 	} else if err != nil {
 		add("Configuration", "FAIL", err.Error())
 	} else {

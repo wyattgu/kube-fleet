@@ -18,7 +18,7 @@ const (
 	ConfigPath = Home + "/cluster.yaml"
 	NodePath   = Home + "/node.yaml"
 	BundleDir  = Home + "/bundles"
-	Binary     = "/usr/local/bin/kube-fleet"
+	Binary     = "/usr/local/bin/controller"
 )
 
 type NodeConfig struct {
@@ -39,7 +39,7 @@ Wants=network-online.target
 [Service]
 User=root
 UMask=0077
-ExecStart=/usr/local/bin/kube-fleet serve
+ExecStart=/usr/local/bin/controller serve
 Restart=on-failure
 RestartSec=5
 [Install]
@@ -52,7 +52,7 @@ Wants=network-online.target
 [Service]
 User=root
 UMask=0077
-ExecStart=/usr/local/bin/kube-fleet node
+ExecStart=/usr/local/bin/controller node
 Restart=on-failure
 RestartSec=5
 [Install]
