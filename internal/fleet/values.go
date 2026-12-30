@@ -57,9 +57,10 @@ func renderValues(cfg config.File) error {
 		cidr.Tag = "!!str"
 		cidr.Value = cfg.Cluster.PodCIDR
 	case "cilium":
-		list := mappingValue(mappingValue(root, "operator"), "clusterPoolIPv4PodCIDRList")
+		operator := mappingValue(mappingValue(root, "ipam"), "operator")
+		list := mappingValue(operator, "clusterPoolIPv4PodCIDRList")
 		if list == nil || list.Kind != yaml.SequenceNode || len(list.Content) == 0 {
-			return fmt.Errorf("values missing operator.clusterPoolIPv4PodCIDRList[0]")
+			return fmt.Errorf("values missing ipam.operator.clusterPoolIPv4PodCIDRList[0]")
 		}
 		list.Content[0].Tag = "!!str"
 		list.Content[0].Value = cfg.Cluster.PodCIDR
@@ -108,9 +109,9 @@ func checkValues(cfg config.File) (string, error) {
 			return "", fmt.Errorf("CIDR %s differs from cluster.yaml %s", cidr.Value, cfg.Cluster.PodCIDR)
 		}
 	case "cilium":
-		list := mappingValue(mappingValue(root, "operator"), "clusterPoolIPv4PodCIDRList")
+		list := mappingValue(mappingValue(mappingValue(root, "ipam"), "operator"), "clusterPoolIPv4PodCIDRList")
 		if list == nil || list.Kind != yaml.SequenceNode || len(list.Content) == 0 {
-			return "", fmt.Errorf("missing operator.clusterPoolIPv4PodCIDRList[0]")
+			return "", fmt.Errorf("missing ipam.operator.clusterPoolIPv4PodCIDRList[0]")
 		}
 		if list.Content[0].Value != cfg.Cluster.PodCIDR {
 			return "", fmt.Errorf("CIDR %s differs from cluster.yaml %s", list.Content[0].Value, cfg.Cluster.PodCIDR)

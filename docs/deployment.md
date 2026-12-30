@@ -52,7 +52,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/controller-linux-amd64 ./
 | `cluster.aptVersion` | `1.37.4-1.1` | APT 精确包版本（`kubelet=/kubeadm=/kubectl=`） |
 | `cluster.endpoint` | `<本机私网IP>:6443` | kubeadm join 与 kubectl 使用的 API 入口 |
 | `cluster.network` | `calico` | `generate` 支持 `calico`、`cilium`；`flannel` 需自带本地 Chart |
-| `cluster.podCIDR` | `10.244.0.0/16` | Pod 网段唯一权威来源；`init` 会按此值渲染 CNI values（Calico `installation.calicoNetwork.ipPools[0].cidr`、Cilium `operator.clusterPoolIPv4PodCIDRList[0]`） |
+| `cluster.podCIDR` | `10.244.0.0/16` | Pod 网段唯一权威来源；`init` 会按此值渲染 CNI values（Calico `installation.calicoNetwork.ipPools[0].cidr`、Cilium `ipam.operator.clusterPoolIPv4PodCIDRList[0]`） |
 | `cluster.serviceCIDR` | `10.96.0.0/12` | Service 网段（由 kubeadm 使用） |
 | `cluster.chart` | Calico `/opt/kube-fleet/tigera.tgz`；Cilium `/opt/kube-fleet/cilium.tgz` | 本地 Helm Chart（缺失时自动拉取） |
 | `cluster.crdChart` | Calico `/opt/kube-fleet/native-crds.tgz`；Cilium 留空 | Calico CRD Chart（缺失时自动下载）；Cilium 无需 |
@@ -71,7 +71,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/controller-linux-amd64 ./
 | CNI | Chart 来源 | 默认版本 |
 | --- | --- | --- |
 | Calico | `oci://quay.io/calico/charts/tigera-operator` + Calico CRD release URL | `v3.33.1` |
-| Cilium | `oci://quay.io/cilium/cilium` | `v1.20.0` |
+| Cilium | `oci://quay.io/cilium/charts/cilium` | `1.20.0` |
 
 离线环境可预先把 Chart 放到 `cluster.chart` / `cluster.crdChart` 指向的绝对路径；`flannel` 等其他 CNI 必须自带本地 Chart 与 values。`flight` 会检查这些资产是否存在。
 

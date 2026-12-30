@@ -53,7 +53,7 @@ func TestRenderValuesCilium(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `clusterPoolIPv4PodCIDRList: ["10.246.0.0/16"]`) || !strings.Contains(string(b), `kubeProxyReplacement: "true"`) {
+	if !strings.Contains(string(b), "ipam:") || !strings.Contains(string(b), `clusterPoolIPv4PodCIDRList: ["10.246.0.0/16"]`) || !strings.Contains(string(b), `kubeProxyReplacement: "true"`) {
 		t.Fatalf("values not rendered:\n%s", b)
 	}
 	cfg.Cluster.ReplaceProxy = false

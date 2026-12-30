@@ -2,7 +2,9 @@ ipv4:
   enabled: true
 ipv6:
   enabled: false
-operator:
-  clusterPoolIPv4PodCIDRList: ["10.244.0.0/16"]
-  clusterPoolIPv4MaskSize: 24
+ipam:
+  mode: "cluster-pool"
+  operator:
+    clusterPoolIPv4PodCIDRList: ["10.244.0.0/16"]
+    clusterPoolIPv4MaskSize: 24
 kubeProxyReplacement: "false"

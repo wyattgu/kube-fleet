@@ -162,7 +162,7 @@ func PrepareAssets(ctx context.Context, c config.File) error {
 			var args []string
 			switch {
 			case c.Cluster.Network == "cilium":
-				args = []string{"pull", "oci://quay.io/cilium/cilium", "--version", "v1.20.0", "--destination", dir}
+				args = []string{"pull", "oci://quay.io/cilium/charts/cilium", "--version", "1.20.0", "--destination", dir}
 			case path == c.Cluster.Chart:
 				args = []string{"pull", "oci://quay.io/calico/charts/tigera-operator", "--version", "v3.33.1", "--destination", dir}
 			default:

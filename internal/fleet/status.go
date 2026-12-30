@@ -656,13 +656,42 @@ func checkCNI(add func(string, string, string), ctx context.Context, kubeconfig 
 		} else {
 			add("Cilium daemon", "OK", fmt.Sprintf("kube-system/cilium %d/%d ready", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled))
 		}
-		var cns kubeList[struct{}]
+		var cns kubeList[struct {
+			Spec struct {
+				IPAM struct {
+					PodCIDRs []string `json:"podCIDRs"`
+				} `json:"ipam"`
+			} `json:"spec"`
+		}]
 		if err := kubectlJSON(ctx, kubeconfig, &cns, "get", "ciliumnodes.cilium.io", "-o", "json"); err != nil {
 			add("Cilium nodes", "FAIL", err.Error())
 		} else if len(*nodes) > 0 && len(cns.Items) != len(*nodes) {
 			add("Cilium nodes", "FAIL", fmt.Sprintf("%d CiliumNode (expected %d)", len(cns.Items), len(*nodes)))
 		} else {
-			add("Cilium nodes", "OK", fmt.Sprintf("%d CiliumNode", len(cns.Items)))
+			cniStatus, detail := "OK", fmt.Sprintf("%d CiliumNode", len(cns.Items))
+			if cfg.Cluster.PodCIDR != "" {
+				_, pool, err := net.ParseCIDR(cfg.Cluster.PodCIDR)
+				if err != nil {
+					cniStatus, detail = "WARN", "invalid cluster.yaml podCIDR: "+cfg.Cluster.PodCIDR
+				} else {
+					var cidrs, bad []string
+					for _, item := range cns.Items {
+						for _, cidr := range item.Spec.IPAM.PodCIDRs {
+							cidrs = append(cidrs, cidr)
+							ip, _, e := net.ParseCIDR(cidr)
+							if e != nil || !pool.Contains(ip) {
+								bad = append(bad, cidr)
+							}
+						}
+					}
+					if len(bad) > 0 {
+						cniStatus, detail = "WARN", fmt.Sprintf("IPAM %s outside cluster.yaml %s", strings.Join(bad, ", "), cfg.Cluster.PodCIDR)
+					} else if len(cidrs) > 0 {
+						detail = fmt.Sprintf("%d CiliumNode, IPAM %s", len(cns.Items), strings.Join(cidrs, ", "))
+					}
+				}
+			}
+			add("Cilium nodes", cniStatus, detail)
 		}
 		if cfg.Cluster.ReplaceProxy {
 			var kp kubeList[struct{}]

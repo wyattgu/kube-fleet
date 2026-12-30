@@ -13,7 +13,7 @@
 CNI 检查按 `cluster.yaml` 的 `network` 分支执行：
 
 - `calico`：`calico-system/calico-node` DaemonSet 就绪副本数与 `ippools.crd.projectcalico.org` 网段（对照 `podCIDR`）。
-- `cilium`：`kube-system/cilium` DaemonSet 就绪副本数、`ciliumnodes.cilium.io` 数量（对照节点数）；`replaceProxy=true` 时校验 `kube-proxy` DaemonSet 已不存在。
+- `cilium`：`kube-system/cilium` DaemonSet 就绪副本数、`ciliumnodes.cilium.io` 数量（对照节点数）与每个 CiliumNode 的 IPAM `podCIDRs`（对照 `podCIDR`，不一致时 WARN）；`replaceProxy=true` 时校验 `kube-proxy` DaemonSet 已不存在。
 
 - 支持 `--config`、`--kubeconfig`、`--state-dir` 覆盖默认路径；`--json` 输出结构化报告。
 - 任何 `FAIL` 返回非零退出码，`WARN` 仅提示不阻断；`INFO` 表示当前版本或环境不支持该项检测（如 Kubernetes 1.37 已移除 `ComponentStatus` 端点）。
