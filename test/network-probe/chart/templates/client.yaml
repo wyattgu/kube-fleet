@@ -1,0 +1,41 @@
+{{- if .Values.client.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: network-probe-client
+  namespace: {{ .Values.namespaces.client }}
+  labels:
+    app: network-probe-client
+spec:
+  replicas: {{ .Values.client.replicas }}
+  selector:
+    matchLabels:
+      app: network-probe-client
+  template:
+    metadata:
+      labels:
+        app: network-probe-client
+    spec:
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: client
+          image: {{ .Values.client.image | quote }}
+          imagePullPolicy: {{ .Values.client.imagePullPolicy }}
+          args:
+            - -url
+            - "http://frontend.{{ .Values.namespaces.frontend }}.svc.cluster.local/api/value"
+            - -interval
+            - {{ .Values.client.interval | quote }}
+            - -count
+            - {{ .Values.client.count | quote }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+{{- end }}

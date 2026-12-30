@@ -1,0 +1,9 @@
+{{- range $name := (list .Values.namespaces.redis .Values.namespaces.backend .Values.namespaces.frontend .Values.namespaces.client) }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/part-of: network-probe
+{{- end }}

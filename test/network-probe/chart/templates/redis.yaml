@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: network-probe-redis
+  namespace: {{ .Values.namespaces.redis }}
+  labels:
+    app: network-probe-redis
+spec:
+  replicas: {{ .Values.redis.replicas }}
+  selector:
+    matchLabels:
+      app: network-probe-redis
+  template:
+    metadata:
+      labels:
+        app: network-probe-redis
+    spec:
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image | quote }}
+          ports:
+            - containerPort: 6379
+              name: redis
+          env:
+            - name: REDIS_KEY
+              value: {{ .Values.redis.key | quote }}
+            - name: REDIS_VALUE
+              value: {{ .Values.redis.value | quote }}
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    for i in $(seq 1 30); do
+                      redis-cli -h 127.0.0.1 PING >/dev/null 2>&1 &&
+                        redis-cli -h 127.0.0.1 SET "$REDIS_KEY" "$REDIS_VALUE" >/dev/null 2>&1 &&
+                        exit 0
+                      sleep 0.3
+                    done
+                    exit 1
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "PING"]
+            initialDelaySeconds: 1
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: {{ .Values.namespaces.redis }}
+spec:
+  selector:
+    app: network-probe-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

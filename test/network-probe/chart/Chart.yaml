@@ -1,0 +1,6 @@
+apiVersion: v2
+name: network-probe
+description: Cross-namespace end-to-end network probe (nginx -> golang -> redis) for Calico/Cilium validation
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

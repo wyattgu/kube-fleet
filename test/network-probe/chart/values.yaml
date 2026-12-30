@@ -1,0 +1,41 @@
+namespaces:
+  redis: probe-redis
+  backend: probe-backend
+  frontend: probe-frontend
+  client: probe-client
+
+redis:
+  image: docker.io/library/redis:7-alpine
+  key: probe:value
+  value: "kube-fleet-network-probe"
+  replicas: 1
+
+backend:
+  image: probe.local/backend:latest
+  imagePullPolicy: IfNotPresent
+  replicas: 3
+
+frontend:
+  image: docker.io/library/nginx:1.27-alpine
+  replicas: 2
+  service:
+    type: NodePort
+    port: 80
+    nodePort: 30080
+
+client:
+  enabled: true
+  image: probe.local/client:latest
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  interval: 5s
+  count: 0
+
+# Control-plane-only clusters taint nodes with NoSchedule by default.
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+  - key: node-role.kubernetes.io/master
+    operator: Exists
+    effect: NoSchedule
