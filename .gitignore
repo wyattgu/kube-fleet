@@ -6,3 +6,4 @@
 /cmd/kube-fleet/kube-fleet
 /.idea/
 /.vscode/
+/.workbuddy/
