@@ -8,7 +8,12 @@
 | --- | --- |
 | 编排 | 配置加载、`kube-fleet-controller.service` / `kube-fleet-node.service`、Controller 8443 端口、任务队列成功/失败数、卸载状态 |
 | 控制面 | API Server `/readyz`、节点数量与 Ready（对照 `cluster.yaml` 期望）、etcd/apiserver/controller-manager/scheduler 静态 Pod 副本数、ComponentStatus、证书最短剩余有效期 |
-| 数据与网络 | etcd 各控制平面 2379 `/health` 与成员数、CoreDNS、Calico DaemonSet（`calico-system`）与 IPPool、系统命名空间 Deployment 与异常 Pod |
+| 数据与网络 | etcd 各控制平面 2379 `/health` 与成员数、CoreDNS、CNI 检查、系统命名空间 Deployment 与异常 Pod |
+
+CNI 检查按 `cluster.yaml` 的 `network` 分支执行：
+
+- `calico`：`calico-system/calico-node` DaemonSet 就绪副本数与 `ippools.crd.projectcalico.org` 网段（对照 `podCIDR`）。
+- `cilium`：`kube-system/cilium` DaemonSet 就绪副本数、`ciliumnodes.cilium.io` 数量（对照节点数）；`replaceProxy=true` 时校验 `kube-proxy` DaemonSet 已不存在。
 
 - 支持 `--config`、`--kubeconfig`、`--state-dir` 覆盖默认路径；`--json` 输出结构化报告。
 - 任何 `FAIL` 返回非零退出码，`WARN` 仅提示不阻断；`INFO` 表示当前版本或环境不支持该项检测（如 Kubernetes 1.37 已移除 `ComponentStatus` 端点）。
@@ -36,7 +41,7 @@ journalctl -u kubelet -n 100 --no-pager
 | --- | --- |
 | `/usr/local/bin/controller` | 统一二进制（Controller 与 Agent 共用） |
 | `/etc/kube-fleet/cluster.yaml` | 集群拓扑、版本、系统包与网络配置 |
-| `/etc/kube-fleet/calico-values.yaml` | Calico VXLAN 与 IPPool 配置 |
+| `/etc/kube-fleet/calico-values.yaml` 或 `/etc/kube-fleet/cilium-values.yaml` | CNI Helm values（`init` 按 `cluster.yaml` 渲染受管字段） |
 | `/etc/kube-fleet/generated/` | `generate` 生成的 systemd 单元模板 |
 | `/etc/kube-fleet/fleet-managed` | 本流程管理标记，防止误覆盖旧状态 |
 | `/etc/kube-fleet/node.yaml` | 节点侧 Controller 地址、CA 与注册令牌引用 |
@@ -59,6 +64,7 @@ journalctl -u kubelet -n 100 --no-pager
 | 现象 | 排查顺序 |
 | --- | --- |
 | `flight` 出现 FAIL | 先按提示处理系统、Swap、磁盘或网络问题，再重新执行 `flight` |
+| `flight` 出现 `Values sync` WARN | CNI values 与 `cluster.yaml` 的 `podCIDR` / `replaceProxy` 不一致，执行 `controller init` 重新渲染或手动对齐 |
 | 节点未上线 | 核对节点专属 `bootstrap.sh`/`cloud-init.yaml` 与 IP，检查私网路由、8443 连通性、CA 与 `kube-fleet-node` 日志 |
 | Controller 日志反复出现 `tls: bad certificate` | 节点残留旧 Controller CA 的 `/etc/kube-fleet/agent/` 凭据；核对新 CA 后停止 `kube-fleet-node`、清理该目录并重新引导 |
 | 任务失败并暂停后续队列 | 检查对应节点日志、APT 与镜像仓库；不要直接删除状态或执行 `kubeadm reset` |

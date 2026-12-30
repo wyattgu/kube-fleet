@@ -42,7 +42,7 @@ controller cancel-uninstall --confirm 'CANCEL:10.100.5.109:6443'
 ```
 
 - 若仅预检失败且未派发 reset，修正现场后可重新提交同一模式。已开始 reset 后需检查现场，不能直接取消或重复执行。
-- `uninstall-reset` 会停止 kubelet、执行 `kubeadm reset`、清理 `k8s.io` namespace 残留容器与 Calico 挂载，再删除 `/etc/kubernetes`、`/var/lib/kubelet`、`/var/lib/etcd`、`/etc/cni/net.d`、`/var/lib/cni`、`/var/lib/calico`、`/run/calico`、`/run/flannel` 等目录。节点日志使用 `journalctl -u kube-fleet-node`。
+- `uninstall-reset` 会停止 kubelet、执行 `kubeadm reset`、清理 `k8s.io` namespace 残留容器与 CNI 挂载，再删除 `/etc/kubernetes`、`/var/lib/kubelet`、`/var/lib/etcd`、`/etc/cni/net.d`、`/var/lib/cni`、`/var/lib/calico`、`/run/calico`、`/run/flannel`、`/var/lib/cilium`、`/run/cilium` 等目录。节点日志使用 `journalctl -u kube-fleet-node`。
 
 ## 收尾
 

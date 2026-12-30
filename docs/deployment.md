@@ -29,12 +29,12 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/controller-linux-amd64 ./
 
 ## 配置参考
 
-`controller generate` 生成以下文件（不覆盖已有文件）：
+`controller generate --network calico|cilium`（默认 `calico`）生成以下文件（不覆盖已有文件）：
 
 | 文件 | 用途 |
 | --- | --- |
 | `/etc/kube-fleet/cluster.yaml` | 集群拓扑、版本、系统包与网络配置 |
-| `/etc/kube-fleet/calico-values.yaml` | Calico VXLAN 与 IPPool 配置 |
+| `/etc/kube-fleet/calico-values.yaml` 或 `/etc/kube-fleet/cilium-values.yaml` | 选定 CNI 的 Helm values 模板 |
 | `/etc/kube-fleet/generated/kube-fleet-controller.service` | Controller 服务单元模板 |
 | `/etc/kube-fleet/generated/kube-fleet-node.service` | 节点服务单元模板 |
 
@@ -51,17 +51,29 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/controller-linux-amd64 ./
 | `cluster.version` | `v1.37.4` | Kubernetes 版本（`v1.<minor>.<patch>`），决定 APT 仓库 minor |
 | `cluster.aptVersion` | `1.37.4-1.1` | APT 精确包版本（`kubelet=/kubeadm=/kubectl=`） |
 | `cluster.endpoint` | `<本机私网IP>:6443` | kubeadm join 与 kubectl 使用的 API 入口 |
-| `cluster.network` | `calico` | 支持 `calico`、`cilium`、`flannel`；非 calico 需自带本地 Chart |
-| `cluster.podCIDR` | `10.244.0.0/16` | Pod 网段，修改时须同步 `calico-values.yaml` 的 `ipPools[].cidr` |
+| `cluster.network` | `calico` | `generate` 支持 `calico`、`cilium`；`flannel` 需自带本地 Chart |
+| `cluster.podCIDR` | `10.244.0.0/16` | Pod 网段唯一权威来源；`init` 会按此值渲染 CNI values（Calico `installation.calicoNetwork.ipPools[0].cidr`、Cilium `operator.clusterPoolIPv4PodCIDRList[0]`） |
 | `cluster.serviceCIDR` | `10.96.0.0/12` | Service 网段（由 kubeadm 使用） |
-| `cluster.chart` | `/opt/kube-fleet/tigera.tgz` | Calico Operator Helm Chart（缺失时自动拉取 `v3.33.1`） |
-| `cluster.crdChart` | `/opt/kube-fleet/native-crds.tgz` | Calico CRD Chart（缺失时自动下载 `v3.33.1`） |
-| `cluster.values` | `/etc/kube-fleet/calico-values.yaml` | Helm values 文件 |
+| `cluster.chart` | Calico `/opt/kube-fleet/tigera.tgz`；Cilium `/opt/kube-fleet/cilium.tgz` | 本地 Helm Chart（缺失时自动拉取） |
+| `cluster.crdChart` | Calico `/opt/kube-fleet/native-crds.tgz`；Cilium 留空 | Calico CRD Chart（缺失时自动下载）；Cilium 无需 |
+| `cluster.values` | Calico `/etc/kube-fleet/calico-values.yaml`；Cilium `/etc/kube-fleet/cilium-values.yaml` | Helm values 文件，除受管字段外可自定义 |
+| `cluster.replaceProxy` | `false` | 仅 Cilium 有效；为 `true` 时 `kubeadm init` 跳过 kube-proxy，values 渲染 `kubeProxyReplacement: "true"` |
 | `nodes[]` | 首节点为本机 | `name`、`ip`、`role`（`control-plane` 或 `worker`）；首节点必须是本地控制平面，控制平面数量须为正奇数 |
+
+### CNI values 与 `cluster.yaml` 的关系
+
+`calico-values.yaml` / `cilium-values.yaml` 中的 `cidr` 模板默认值仅用于初次生成。`controller init` 每次运行都会按当前 `cluster.yaml` 重新渲染受管字段（PodCIDR，以及 Cilium 的 `kubeProxyReplacement`），其余自定义项保持不变。若修改 `cluster.yaml` 后尚未执行 `init`，`controller flight` 会给出 `Values sync` WARN 提示；`init` 后即一致。
 
 ## 资产准备
 
-`controller init` 会自动准备 Helm `v3.18.6`（校验 SHA256）和 Calico `v3.33.1` 的两个 Chart 到 `cluster.chart` / `cluster.crdChart` 指向的绝对路径。离线环境可预先把 Chart 放到指定路径；使用非 Calico CNI 或自定义版本时必须提供本地 Chart 与 values。`flight` 会检查这些资产是否存在。
+`controller init` 会自动准备 Helm `v3.18.6`（校验 SHA256）与所选 CNI 的 Chart：
+
+| CNI | Chart 来源 | 默认版本 |
+| --- | --- | --- |
+| Calico | `oci://quay.io/calico/charts/tigera-operator` + Calico CRD release URL | `v3.33.1` |
+| Cilium | `oci://quay.io/cilium/cilium` | `v1.20.0` |
+
+离线环境可预先把 Chart 放到 `cluster.chart` / `cluster.crdChart` 指向的绝对路径；`flannel` 等其他 CNI 必须自带本地 Chart 与 values。`flight` 会检查这些资产是否存在。
 
 ## 安装与验收
 
@@ -69,10 +81,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/controller-linux-amd64 ./
 
 ```bash
 controller flight
-controller generate
-# 编辑 cluster.yaml 与 calico-values.yaml
+controller generate --network calico   # 或 --network cilium
+# 编辑 cluster.yaml（含 podCIDR、节点、可选 replaceProxy）与 CNI values 其他自定义项
 controller flight
-controller init
+controller init                        # 按 cluster.yaml 渲染 CNI values 并提交安装任务
 # 通过云平台可信渠道分发 bundles/<name>/cloud-init.yaml 或 bootstrap.sh
 controller watch
 controller status

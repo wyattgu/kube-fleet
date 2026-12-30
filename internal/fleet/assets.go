@@ -150,7 +150,7 @@ func PrepareAssets(ctx context.Context, c config.File) error {
 		} else if e != nil && !os.IsNotExist(e) {
 			return e
 		}
-		if c.Cluster.Network != "calico" {
+		if c.Cluster.Network != "calico" && c.Cluster.Network != "cilium" {
 			return fmt.Errorf("provide local chart %s for %s", path, c.Cluster.Network)
 		}
 		dir, e := os.MkdirTemp("", "fleet-chart-*")
@@ -160,9 +160,12 @@ func PrepareAssets(ctx context.Context, c config.File) error {
 		e = func() error {
 			defer os.RemoveAll(dir)
 			var args []string
-			if path == c.Cluster.Chart {
+			switch {
+			case c.Cluster.Network == "cilium":
+				args = []string{"pull", "oci://quay.io/cilium/cilium", "--version", "v1.20.0", "--destination", dir}
+			case path == c.Cluster.Chart:
 				args = []string{"pull", "oci://quay.io/calico/charts/tigera-operator", "--version", "v3.33.1", "--destination", dir}
-			} else {
+			default:
 				// A direct release URL avoids modifying the operator's Helm repositories.
 				args = []string{"pull", "https://github.com/projectcalico/calico/releases/download/v3.33.1/crd.projectcalico.org.v1-v3.33.1.tgz", "--destination", dir}
 			}

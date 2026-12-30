@@ -7,7 +7,7 @@
 | 目录 | 职责 |
 | --- | --- |
 | `cmd/controller` | 唯一命令入口：`flight`、`generate`、`init`、`node`、`watch`、`status`、`uninstall`、`cancel-uninstall`，以及服务内部 `serve` |
-| `internal/fleet` | 配置生成、环境检查、引导文件渲染与下载脚本、服务安装、安装后状态检测、卸载命令 |
+| `internal/fleet` | 配置生成、CNI 资产准备与 values 渲染、环境检查、引导文件渲染与下载脚本、服务安装、安装后状态检测、卸载命令 |
 | `internal/controller` | HTTPS 服务、CA 与证书签发、节点注册与任务状态、root 权限 `admin.sock` 管理接口、卸载队列 |
 | `internal/agent` | 节点注册、mTLS 传输、证书续期、任务轮询与结果上报 |
 | `internal/system` | Debian APT 源、containerd、内核模块与 sysctl、安装前快照与系统还原 |
@@ -31,7 +31,7 @@ POST /enroll (node.token + ECDSA P-256 CSR) ──▶ 签发 1 年客户端证�
 GET /task ──▶ 本地执行 system-install / check / init / network / join / verify ──▶ POST /result
 ```
 
-1. `controller init` 检查 `/etc/kube-fleet/fleet-managed` 标记与既有状态，准备 Helm 与 Calico Chart、创建 Controller CA 与服务端证书，启动 `kube-fleet-controller.service`（监听 `cfg.Listen`，默认 `10.100.5.109:8443`），把自身二进制发布到 `/publish-fleet`。
+1. `controller init` 检查 `/etc/kube-fleet/fleet-managed` 标记与既有状态，准备 Helm 与所选 CNI（Calico 或 Cilium）的 Chart，按 `cluster.yaml` 渲染 CNI values 中的 Pod 网段与 Cilium `kubeProxyReplacement`，创建 Controller CA 与服务端证书，启动 `kube-fleet-controller.service`（监听 `cfg.Listen`，默认 `10.100.5.109:8443`），把自身二进制发布到 `/publish-fleet`。
 2. `init` 为每个节点生成 `bundles/<name>/`：`cloud-init.yaml`、`bootstrap.sh`、`node.yaml`、`ca.crt`、`node.token`。引导脚本用下载令牌从 `GET /bootstrap/fleet?arch=amd64` 获取同一二进制、校验 SHA256 后启动 `kube-fleet-node.service`（`controller node`）。master1 本机直接写入 `/etc/kube-fleet/node.yaml` 等凭据并启动节点服务。
 3. `controller node` 用本地生成的 ECDSA P-256 私钥与 CSR 调用 `POST /enroll`；Controller 校验节点注册令牌后签发 1 年客户端证书（CN 为节点名）并作废该令牌，凭据保存在 `/etc/kube-fleet/agent/`。
 4. Agent 每 5 秒循环 `GET /task`、`POST /result`；证书到期前 48 小时通过 `POST /renew` 自动续期。Controller 按证书 CN 识别身份，只下发该节点的 pending 任务；任务队列按序推进，失败时暂停后续任务。
@@ -58,7 +58,7 @@ GET /task ──▶ 本地执行 system-install / check / init / network / join 
 
 ## 任务流
 
-`system-install`（APT、containerd、kubelet/kubeadm）→ `check` → master1 `init`（`kubeadm init --upload-certs`，产出 CAHash、join token 与 certificate-key）→ master1 `network`（Helm 安装 Calico）→ 其他控制平面 `join`（`kubeadm join --control-plane --certificate-key`）→ master1 `verify`（等待节点 Ready 与 CoreDNS 就绪）。
+`system-install`（APT、containerd、kubelet/kubeadm）→ `check` → master1 `init`（`kubeadm init --upload-certs`，产出 CAHash、join token 与 certificate-key；`replaceProxy=true` 时跳过 kube-proxy）→ master1 `network`（Helm 安装 Calico 或 Cilium，使用 `init` 渲染的 values）→ 其他控制平面 `join`（`kubeadm join --control-plane --certificate-key`）→ master1 `verify`（等待节点 Ready 与 CoreDNS 就绪）。
 
 每个任务状态为 `pending` → `running` → `succeeded` / `failed`；`controller watch` 展示任务状态与 `kubectl get nodes -o wide`，`controller status` 在安装完成后做全量验收。
 

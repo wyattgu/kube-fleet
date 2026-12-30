@@ -236,7 +236,8 @@ func Status(ctx context.Context, w io.Writer, opts StatusOptions) error {
 		checkControlPlanePods(add, pods, report.Cluster.ControlPlanes)
 		checkSystemPods(add, pods, &report.Pods)
 		checkComponents(add, checkCtx, opts.Kubeconfig)
-		checkWorkloads(add, checkCtx, opts.Kubeconfig, cfg)
+		checkWorkloads(add, checkCtx, opts.Kubeconfig)
+		checkCNI(add, checkCtx, opts.Kubeconfig, cfg, &report.Nodes)
 	}
 	checkEtcd(add, checkCtx, cfg, &report.Etcd)
 	checkCertificates(add, checkCtx)
@@ -576,7 +577,7 @@ func checkComponents(add func(string, string, string), ctx context.Context, kube
 	}
 }
 
-func checkWorkloads(add func(string, string, string), ctx context.Context, kubeconfig string, cfg config.File) {
+func checkWorkloads(add func(string, string, string), ctx context.Context, kubeconfig string) {
 	var coredns kubeDeployment
 	if err := kubectlJSON(ctx, kubeconfig, &coredns, "get", "deploy", "coredns", "-n", "kube-system", "-o", "json"); err != nil {
 		add("CoreDNS", "FAIL", err.Error())
@@ -584,15 +585,6 @@ func checkWorkloads(add func(string, string, string), ctx context.Context, kubec
 		add("CoreDNS", "FAIL", fmt.Sprintf("%d/%d ready", coredns.Status.ReadyReplicas, coredns.Status.Replicas))
 	} else {
 		add("CoreDNS", "OK", fmt.Sprintf("%d/%d ready", coredns.Status.ReadyReplicas, coredns.Status.Replicas))
-	}
-
-	var ds kubeDaemonSet
-	if err := kubectlJSON(ctx, kubeconfig, &ds, "get", "ds", "calico-node", "-n", "calico-system", "-o", "json"); err != nil {
-		add("Calico daemon", "FAIL", err.Error())
-	} else if ds.Status.DesiredNumberScheduled == 0 || ds.Status.NumberReady < ds.Status.DesiredNumberScheduled {
-		add("Calico daemon", "FAIL", fmt.Sprintf("%d/%d ready", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled))
-	} else {
-		add("Calico daemon", "OK", fmt.Sprintf("calico-system/calico-node %d/%d ready", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled))
 	}
 
 	var deploys kubeList[struct {
@@ -626,22 +618,62 @@ func checkWorkloads(add func(string, string, string), ctx context.Context, kubec
 			add("System deployments", "OK", fmt.Sprintf("%d deployments ready", checked))
 		}
 	}
+}
 
-	var pools kubeList[kubeIPPool]
-	if err := kubectlJSON(ctx, kubeconfig, &pools, "get", "ippools.crd.projectcalico.org", "-o", "json"); err != nil {
-		add("Calico IPPool", "FAIL", err.Error())
-	} else if len(pools.Items) == 0 {
-		add("Calico IPPool", "FAIL", "no IPPool found")
-	} else {
-		var cidrs []string
-		for _, p := range pools.Items {
-			cidrs = append(cidrs, p.Spec.CIDR)
+func checkCNI(add func(string, string, string), ctx context.Context, kubeconfig string, cfg config.File, nodes *[]StatusNode) {
+	switch cfg.Cluster.Network {
+	case "calico":
+		var ds kubeDaemonSet
+		if err := kubectlJSON(ctx, kubeconfig, &ds, "get", "ds", "calico-node", "-n", "calico-system", "-o", "json"); err != nil {
+			add("Calico daemon", "FAIL", err.Error())
+		} else if ds.Status.DesiredNumberScheduled == 0 || ds.Status.NumberReady < ds.Status.DesiredNumberScheduled {
+			add("Calico daemon", "FAIL", fmt.Sprintf("%d/%d ready", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled))
+		} else {
+			add("Calico daemon", "OK", fmt.Sprintf("calico-system/calico-node %d/%d ready", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled))
 		}
-		status := "OK"
-		if cfg.Cluster.PodCIDR != "" && !contains(cidrs, cfg.Cluster.PodCIDR) {
-			status = "WARN"
+		var pools kubeList[kubeIPPool]
+		if err := kubectlJSON(ctx, kubeconfig, &pools, "get", "ippools.crd.projectcalico.org", "-o", "json"); err != nil {
+			add("Calico IPPool", "FAIL", err.Error())
+		} else if len(pools.Items) == 0 {
+			add("Calico IPPool", "FAIL", "no IPPool found")
+		} else {
+			var cidrs []string
+			for _, p := range pools.Items {
+				cidrs = append(cidrs, p.Spec.CIDR)
+			}
+			status := "OK"
+			if cfg.Cluster.PodCIDR != "" && !contains(cidrs, cfg.Cluster.PodCIDR) {
+				status = "WARN"
+			}
+			add("Calico IPPool", status, strings.Join(cidrs, ", "))
 		}
-		add("Calico IPPool", status, strings.Join(cidrs, ", "))
+	case "cilium":
+		var ds kubeDaemonSet
+		if err := kubectlJSON(ctx, kubeconfig, &ds, "get", "ds", "cilium", "-n", "kube-system", "-o", "json"); err != nil {
+			add("Cilium daemon", "FAIL", err.Error())
+		} else if ds.Status.DesiredNumberScheduled == 0 || ds.Status.NumberReady < ds.Status.DesiredNumberScheduled {
+			add("Cilium daemon", "FAIL", fmt.Sprintf("%d/%d ready", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled))
+		} else {
+			add("Cilium daemon", "OK", fmt.Sprintf("kube-system/cilium %d/%d ready", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled))
+		}
+		var cns kubeList[struct{}]
+		if err := kubectlJSON(ctx, kubeconfig, &cns, "get", "ciliumnodes.cilium.io", "-o", "json"); err != nil {
+			add("Cilium nodes", "FAIL", err.Error())
+		} else if len(*nodes) > 0 && len(cns.Items) != len(*nodes) {
+			add("Cilium nodes", "FAIL", fmt.Sprintf("%d CiliumNode (expected %d)", len(cns.Items), len(*nodes)))
+		} else {
+			add("Cilium nodes", "OK", fmt.Sprintf("%d CiliumNode", len(cns.Items)))
+		}
+		if cfg.Cluster.ReplaceProxy {
+			var kp kubeList[struct{}]
+			if err := kubectlJSON(ctx, kubeconfig, &kp, "get", "ds", "kube-proxy", "-n", "kube-system", "-o", "json"); err == nil && len(kp.Items) > 0 {
+				add("Cilium kube-proxy", "FAIL", "replaceProxy enabled but kube-proxy DaemonSet exists")
+			} else {
+				add("Cilium kube-proxy", "OK", "replaced by Cilium")
+			}
+		}
+	default:
+		add("CNI", "INFO", "no built-in checks for "+cfg.Cluster.Network)
 	}
 }
 

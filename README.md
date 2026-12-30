@@ -9,7 +9,7 @@ Go 编写的 Debian Kubernetes 安装、验收与卸载工具（Go 1.23+）。**
 | 命令 | 运行位置 | 说明 |
 | --- | --- | --- |
 | `controller flight` | master1 / 节点 | 检查 Debian、root、架构、磁盘、Swap、基础命令、网络与已有配置 |
-| `controller generate` | master1 | 生成可编辑的 `cluster.yaml`、`calico-values.yaml` 与 systemd 单元模板（不覆盖已有文件） |
+| `controller generate` | master1 | 生成可编辑的 `cluster.yaml`、CNI values 与 systemd 单元模板（`--network calico\|cilium`，默认 calico，不覆盖已有文件） |
 | `controller init` | master1 | 准备 Helm/Chart、创建 Controller CA、启动服务、生成节点专属引导文件并提交安装任务 |
 | `controller node` | 各节点 | 注册 mTLS 客户端证书并轮询执行任务（由 `kube-fleet-node.service` 调用） |
 | `controller watch` | master1 | 持续查看任务队列与 Kubernetes 节点列表 |
@@ -25,10 +25,10 @@ Go 编写的 Debian Kubernetes 安装、验收与卸载工具（Go 1.23+）。**
 ```bash
 go build -o /usr/local/bin/controller ./cmd/controller
 controller flight
-controller generate
+controller generate --network calico   # 或 --network cilium
 ```
 
-编辑 `/etc/kube-fleet/cluster.yaml` 补齐节点与网络参数，再执行：
+编辑 `/etc/kube-fleet/cluster.yaml` 补齐节点与网络参数（`podCIDR` 为 Pod 网段唯一权威来源，`init` 会自动同步渲染到 CNI values 文件），再执行：
 
 ```bash
 controller flight

@@ -24,7 +24,7 @@ var managedFiles = []string{
 }
 var clusterDirs = []string{
 	"/etc/kubernetes", "/var/lib/kubelet", "/var/lib/etcd",
-	"/etc/cni/net.d", "/var/lib/cni", "/var/lib/calico", "/run/calico", "/run/flannel",
+	"/etc/cni/net.d", "/var/lib/cni", "/var/lib/calico", "/run/calico", "/run/flannel", "/var/lib/cilium", "/run/cilium",
 }
 var corePackages = []string{"kubelet", "kubeadm", "kubectl", "containerd"}
 var sysctls = []string{"net.bridge.bridge-nf-call-iptables", "net.bridge.bridge-nf-call-ip6tables", "net.ipv4.ip_forward"}

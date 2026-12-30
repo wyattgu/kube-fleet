@@ -94,6 +94,11 @@ func Flight(w io.Writer) error {
 			add("Configuration", "FAIL", err.Error())
 		} else {
 			add("Configuration", "OK", ConfigPath)
+			if detail, e := checkValues(cfg); e != nil {
+				add("Values sync", "WARN", fmt.Sprintf("%v; run controller init to re-render", e))
+			} else {
+				add("Values sync", "OK", detail)
+			}
 			if len(cfg.Nodes) > 0 {
 				if cfg.Nodes[0].Role == "control-plane" && hasLocalIP(cfg.Nodes[0].IP) {
 					add("First control plane", "OK", cfg.Nodes[0].IP)
@@ -106,7 +111,7 @@ func Flight(w io.Writer) error {
 					continue
 				}
 				if _, err := os.Stat(path); err != nil {
-					if path == cfg.Cluster.Values || cfg.Cluster.Network != "calico" {
+					if path == cfg.Cluster.Values || (cfg.Cluster.Network != "calico" && cfg.Cluster.Network != "cilium") {
 						add("Asset", "FAIL", path+" is missing")
 					} else {
 						add("Asset", "INFO", path+" will be downloaded by init")

@@ -122,7 +122,7 @@ func UninstallReset(ctx context.Context, t protocol.Task) (string, error) {
 	if err := system.CleanRuntimeContainers(ctx); err != nil {
 		return "", err
 	}
-	paths := []string{"/etc/kubernetes", "/var/lib/kubelet", "/var/lib/etcd", "/etc/cni/net.d", "/var/lib/cni", "/var/lib/calico", "/run/calico", "/run/flannel"}
+	paths := []string{"/etc/kubernetes", "/var/lib/kubelet", "/var/lib/etcd", "/etc/cni/net.d", "/var/lib/cni", "/var/lib/calico", "/run/calico", "/run/flannel", "/var/lib/cilium", "/run/cilium"}
 	if err := system.UnmountPaths(paths); err != nil {
 		return "", err
 	}

@@ -163,7 +163,7 @@ func Run(ctx context.Context, t protocol.Task) (string, error) {
 			}
 			// CRDs can exceed the Kubernetes Secret size limit for Helm releases.
 			// Render locally and apply with server-side field ownership.
-			render := exec.CommandContext(ctx, "helm", "template", "calico-crds", t.Spec.CRDChart, "--kube-version", strings.TrimPrefix(t.Spec.Version, "v"), "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy")
+			render := exec.CommandContext(ctx, "helm", "template", t.Spec.Network+"-crds", t.Spec.CRDChart, "--kube-version", strings.TrimPrefix(t.Spec.Version, "v"), "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy")
 			manifest, err := render.Output()
 			if err != nil {
 				return "", fmt.Errorf("CRD rendering failed: %w", err)

@@ -32,6 +32,9 @@ type NodeConfig struct {
 //go:embed templates/calico-values.yaml
 var calicoValues []byte
 
+//go:embed templates/cilium-values.yaml
+var ciliumValues []byte
+
 const controllerUnit = `[Unit]
 Description=Kube Fleet Controller
 After=network-online.target
@@ -73,9 +76,19 @@ func LocalIP() (string, error) {
 	return a.IP.String(), nil
 }
 
-func Generate() error {
+func Generate(network string) error {
 	if err := requireRoot(); err != nil {
 		return err
+	}
+	var valuesPath, chart, crdChart string
+	var values []byte
+	switch network {
+	case "calico":
+		valuesPath, chart, crdChart, values = Home+"/calico-values.yaml", "/opt/kube-fleet/tigera.tgz", "/opt/kube-fleet/native-crds.tgz", calicoValues
+	case "cilium":
+		valuesPath, chart, crdChart, values = Home+"/cilium-values.yaml", "/opt/kube-fleet/cilium.tgz", "", ciliumValues
+	default:
+		return fmt.Errorf("network must be calico or cilium")
 	}
 	if _, err := os.Lstat(ConfigPath); err == nil {
 		return fmt.Errorf("%s already exists; edit it directly", ConfigPath)
@@ -89,7 +102,7 @@ func Generate() error {
 	cfg := config.File{
 		StateDir: Home + "/controller", Listen: net.JoinHostPort(ip, "8443"), TLSHost: ip,
 		System:  config.System{Packages: []string{"golang-go", "git", "curl"}, Runtime: "containerd", KubernetesPackages: true},
-		Cluster: protocol.Spec{Version: "v1.37.4", AptVersion: "1.37.4-1.1", Endpoint: net.JoinHostPort(ip, "6443"), Network: "calico", PodCIDR: "10.244.0.0/16", ServiceCIDR: "10.96.0.0/12", Chart: "/opt/kube-fleet/tigera.tgz", CRDChart: "/opt/kube-fleet/native-crds.tgz", Values: Home + "/calico-values.yaml"},
+		Cluster: protocol.Spec{Version: "v1.37.4", AptVersion: "1.37.4-1.1", Endpoint: net.JoinHostPort(ip, "6443"), Network: network, PodCIDR: "10.244.0.0/16", ServiceCIDR: "10.96.0.0/12", Chart: chart, CRDChart: crdChart, Values: valuesPath},
 		Nodes:   []protocol.Node{{Name: "master1", IP: ip, Role: "control-plane"}},
 	}
 	b, err := yaml.Marshal(cfg)
@@ -103,7 +116,7 @@ func Generate() error {
 		path string
 		data []byte
 	}{
-		{Home + "/calico-values.yaml", calicoValues},
+		{valuesPath, values},
 		{Home + "/generated/kube-fleet-controller.service", []byte(controllerUnit)},
 		{Home + "/generated/kube-fleet-node.service", []byte(nodeUnit)},
 		{ConfigPath, b},

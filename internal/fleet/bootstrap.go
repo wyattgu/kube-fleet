@@ -94,6 +94,9 @@ func Init(ctx context.Context) error {
 	if err = PrepareAssets(ctx, cfg); err != nil {
 		return err
 	}
+	if err = renderValues(cfg); err != nil {
+		return err
+	}
 	if err = os.MkdirAll(filepath.Dir(cfg.StateDir), 0700); err != nil {
 		return err
 	}
